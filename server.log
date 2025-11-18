@@ -1,0 +1,5 @@
+[2025-11-18 20:18:29] Server started.
+[2025-11-18 20:18:29] Listening on 0.0.0.0:8000
+[2025-11-18 20:19:33] Client connected: ('127.0.0.1', 53967)
+[2025-11-18 20:19:33] Client ('127.0.0.1', 53967) requested: GET https://www.instagram.com
+[2025-11-18 20:19:35] Response -> ('127.0.0.1', 53967): status=200, size=727706 bytes
