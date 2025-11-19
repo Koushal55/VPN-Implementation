@@ -1,96 +1,169 @@
-# server_ui.py
 import streamlit as st
 import pandas as pd
 import time
 import re
 import os
 
+# --- Configuration ---
 LOGFILE = "server.log"
+st.set_page_config(page_title="VPN Server Admin", page_icon="🖥️", layout="wide")
 
-st.set_page_config(page_title="MiniVPN Server Dashboard", layout="wide")
-st.title("🖥️ MiniVPN Server Dashboard")
-st.markdown("Live monitoring of encrypted tunnel requests.")
+# --- Custom CSS for Terminal Look ---
+st.markdown("""
+<style>
+    .block-container {
+        padding-top: 1rem;
+        padding-bottom: 1rem;
+    }
+    .terminal-window {
+        background-color: #000000;
+        color: #33ff33;
+        font-family: 'Consolas', 'Monaco', monospace;
+        padding: 15px;
+        border-radius: 8px;
+        height: 400px;
+        overflow-y: scroll;
+        border: 2px solid #333;
+        box-shadow: 0px 0px 10px rgba(0, 255, 0, 0.2);
+    }
+    .log-line {
+        margin: 2px 0;
+        border-bottom: 1px solid #111;
+        font-size: 14px;
+    }
+    .log-timestamp { color: #888; margin-right: 10px; }
+    .log-error { color: #ff4444; font-weight: bold; }
+    .log-success { color: #33ff33; }
+    .metric-card {
+        background-color: #1e2130;
+        border: 1px solid #333;
+        padding: 15px;
+        border-radius: 8px;
+    }
+</style>
+""", unsafe_allow_html=True)
 
-# ---------- Utility ----------
+st.title("🖥️ MiniVPN Server Command Center")
+
+# --- Parsing Logic ---
 def parse_log_line(line):
-    # Example line: [2025-01-05 18:23:00] Client ('127.0.0.1', 52000) requested: GET https://google.com
+    # Regex to extract timestamp and message
     timestamp_match = re.match(r"\[(.*?)\]\s+(.*)", line)
     if not timestamp_match:
         return None
-    ts, msg = timestamp_match.groups()
-    return ts, msg
+    return timestamp_match.groups()
 
-# ---------- Read logs ----------
-def load_logs():
+def get_log_data():
     if not os.path.exists(LOGFILE):
-        return pd.DataFrame(columns=["timestamp", "event", "url", "status", "size"])
-
-    rows = []
+        return pd.DataFrame(), []
+    
     with open(LOGFILE, "r") as f:
-        lines = f.readlines()
+        raw_lines = f.readlines()
+        
+    parsed_data = []
+    for line in raw_lines:
+        match = parse_log_line(line)
+        if match:
+            ts, msg = match
+            
+            # --- IMPROVED LOGIC STARTS HERE ---
+            # Convert to lowercase to catch "error", "Error", "ERROR", "failed", etc.
+            msg_lower = msg.lower()
+            
+            status = "INFO"
+            
+            # 1. Check for Failures first (Broad detection)
+            if any(x in msg_lower for x in ["error", "exception", "failed", "invalid", "traceback", "closed", "refused"]):
+                status = "ERROR"
+            
+            # 2. Check for Requests
+            elif "requested" in msg_lower:
+                status = "REQUEST"
+            
+            # 3. Check for Responses
+            elif "response" in msg_lower:
+                status = "RESPONSE"
+            
+            parsed_data.append({
+                "timestamp": ts,
+                "message": msg,
+                "status": status,
+                "raw": line.strip()
+            })
+            
+    return pd.DataFrame(parsed_data), raw_lines
 
-    for line in lines:
-        parsed = parse_log_line(line)
-        if not parsed:
-            continue
-        ts, msg = parsed
-        url = ""
-        status = ""
-        size = ""
+# --- Main Layout ---
+df, raw_lines = get_log_data()
 
-        if "requested:" in msg:
+# 1. Metrics Row
+col1, col2, col3, col4 = st.columns(4)
+
+total_reqs = len(df[df['status'] == 'REQUEST']) if not df.empty else 0
+total_errs = len(df[df['status'] == 'ERROR']) if not df.empty else 0
+
+# Calculate success rate
+success_rate = 100.0
+if total_reqs > 0:
+    # Prevent negative percentages if logs are weird/out of sync
+    safe_errors = min(total_errs, total_reqs)
+    success_rate = ((total_reqs - safe_errors) / total_reqs) * 100
+
+with col1:
+    st.metric("Total Requests", total_reqs, delta=f"{len(df)} logs")
+with col2:
+    st.metric("Success Rate", f"{success_rate:.1f}%", delta_color="normal" if success_rate > 90 else "inverse")
+with col3:
+    st.metric("Active Errors", total_errs, delta_color="inverse")
+with col4:
+    status_text = "🟢 ONLINE" if not df.empty else "🔴 OFFLINE"
+    st.metric("System Status", status_text)
+
+# 2. Live Terminal and Charts
+col_term, col_charts = st.columns([2, 1])
+
+with col_term:
+    st.subheader("📟 Live Server Logs")
+    
+    # Reverse lines to show newest at top
+    reversed_lines = raw_lines[::-1] if raw_lines else ["Waiting for logs..."]
+    
+    # Build HTML for terminal
+    terminal_html = '<div class="terminal-window">'
+    for line in reversed_lines:
+        color_class = "log-success"
+        line_lower = line.lower()
+        if any(x in line_lower for x in ["error", "exception", "failed", "invalid"]):
+            color_class = "log-error"
+        terminal_html += f'<div class="log-line {color_class}">{line}</div>'
+    terminal_html += '</div>'
+    
+    st.markdown(terminal_html, unsafe_allow_html=True)
+    
+    # Manual Refresh Button
+    if st.button("Refresh Logs 🔄"):
+        st.rerun()
+
+with col_charts:
+    st.subheader("📈 Traffic Analysis")
+    
+    if not df.empty:
+        # Status Distribution
+        status_counts = df['status'].value_counts()
+        st.bar_chart(status_counts, color="#00ff00")
+        
+        # Time Series (Requests per minute - simplified)
+        if 'timestamp' in df.columns:
             try:
-                parts = msg.split()
-                method = parts[-2]
-                url = parts[-1]
-                event = f"Request: {method}"
+                # Extract hour:minute for simple grouping
+                df['time_min'] = df['timestamp'].astype(str).str[:16] 
+                time_counts = df.groupby('time_min').size().tail(10)
+                st.line_chart(time_counts)
             except:
-                event = "Request"
-        elif "Response" in msg:
-            # Response -> ('127.0.0.1', 62000): status=200, size=15423 bytes
-            match_status = re.search(r"status=(\d+)", msg)
-            match_size = re.search(r"size=(\d+)", msg)
-            status = match_status.group(1) if match_status else ""
-            size = match_size.group(1) if match_size else ""
-            event = "Response"
-        else:
-            event = msg
+                st.write("Not enough data for time series.")
+    else:
+        st.info("No traffic data available yet.")
 
-        rows.append([ts, event, url, status, size])
-
-    df = pd.DataFrame(rows, columns=["timestamp", "event", "url", "status", "size"])
-    return df
-
-# ---------- Refresh Loop ----------
-refresh_rate = st.sidebar.slider("Refresh every (seconds)", 1, 10, 2)
-
-placeholder = st.empty()
-
-while True:
-    df = load_logs()
-
-    with placeholder.container():
-        st.subheader("📊 Recent Activity")
-        st.dataframe(df.tail(20), height=400)
-
-        col1, col2 = st.columns(2)
-
-        with col1:
-            st.write("### Requests per Status Code")
-            if not df.empty:
-                status_count = df[df["event"] == "Response"].groupby("status").size()
-                st.bar_chart(status_count)
-
-        with col2:
-            st.write("### Top Requested Domains")
-            if not df.empty:
-                df_urls = df[df["url"] != ""]
-                if not df_urls.empty:
-                    df_urls["domain"] = df_urls["url"].apply(lambda u: u.split("/")[2] if "://" in u else u)
-                    domain_count = df_urls["domain"].value_counts().head(10)
-                    st.bar_chart(domain_count)
-
-        st.write("### Raw Log Output")
-        st.code(open(LOGFILE).read(), language="text")
-
-    time.sleep(refresh_rate)
+# Auto-refresh mechanism
+time.sleep(2)
+st.rerun()

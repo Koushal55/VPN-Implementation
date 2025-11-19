@@ -1,5 +1,8 @@
-[2025-11-18 20:18:29] Server started.
-[2025-11-18 20:18:29] Listening on 0.0.0.0:8000
-[2025-11-18 20:19:33] Client connected: ('127.0.0.1', 53967)
-[2025-11-18 20:19:33] Client ('127.0.0.1', 53967) requested: GET https://www.instagram.com
-[2025-11-18 20:19:35] Response -> ('127.0.0.1', 53967): status=200, size=727706 bytes
+[2025-11-20 01:07:08] Server started.
+[2025-11-20 01:07:08] Listening on 0.0.0.0:8000
+[2025-11-20 01:07:27] Client connected: ('127.0.0.1', 58656)
+[2025-11-20 01:07:27] Client ('127.0.0.1', 58656) requested: GET https://www.google.com
+[2025-11-20 01:07:28] Response -> ('127.0.0.1', 58656): status=200, size=19907 bytes
+[2025-11-20 01:07:38] Client connected: ('127.0.0.1', 52868)
+[2025-11-20 01:07:38] Client ('127.0.0.1', 52868) requested: GET https://www.youtube.com
+[2025-11-20 01:07:39] Response -> ('127.0.0.1', 52868): status=200, size=720128 bytes
